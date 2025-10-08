@@ -2,6 +2,8 @@
 #![forbid(unsafe_code, rust_2018_idioms)]
 
 mod aggregate;
+#[cfg(feature = "arrow-report")]
+pub mod arrow_report;
 mod common;
 mod crossdev;
 pub mod inodefilter;

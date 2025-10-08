@@ -147,6 +147,87 @@ fn main() -> Result<()> {
             clap_complete::generate(shell, &mut cmd, dua, &mut io::stdout());
             return Ok(());
         }
+        #[cfg(feature = "arrow-report")]
+        Some(options::Command::Report {
+            output,
+            format,
+            input,
+        }) => {
+            use dua::arrow_report::{export_to_arrow, export_to_parquet};
+            use dua::traverse::{BackgroundTraversal, Traversal};
+
+            // Create a new traversal
+            let mut traversal = Traversal::new();
+
+            // Start the background traversal
+            let mut bg_traversal = BackgroundTraversal::start(
+                traversal.root_index,
+                &walk_options,
+                extract_paths_maybe_set_cwd(input, !opt.stay_on_filesystem)?,
+                false,
+                true,
+            )?;
+
+            // Process all traversal events
+            writeln!(io::stderr(), "Scanning filesystem...").ok();
+            let mut last_update = std::time::Instant::now();
+            loop {
+                match bg_traversal.event_rx.recv() {
+                    Ok(event) => {
+                        if let Some(finished) = bg_traversal.integrate_traversal_event(&mut traversal, event) {
+                            if finished {
+                                break;
+                            }
+                            // Throttle progress updates
+                            if last_update.elapsed() > std::time::Duration::from_millis(500) {
+                                writeln!(
+                                    io::stderr(),
+                                    "Scanned {} entries...\r",
+                                    bg_traversal.stats.entries_traversed
+                                ).ok();
+                                last_update = std::time::Instant::now();
+                            }
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+
+            writeln!(
+                io::stderr(),
+                "Scanned {} entries in {:.2?}",
+                bg_traversal.stats.entries_traversed,
+                bg_traversal.stats.elapsed.unwrap_or_default()
+            ).ok();
+
+            // Determine output format
+            let output_format = format.unwrap_or_else(|| {
+                if let Some(ext) = output.extension() {
+                    match ext.to_str() {
+                        #[cfg(feature = "parquet")]
+                        Some("parquet") => options::ReportFormat::Parquet,
+                        _ => options::ReportFormat::Arrow,
+                    }
+                } else {
+                    options::ReportFormat::Arrow
+                }
+            });
+
+            // Export to the appropriate format
+            writeln!(io::stderr(), "Writing report to {:?}...", output).ok();
+            match output_format {
+                options::ReportFormat::Arrow => {
+                    export_to_arrow(&traversal.tree, traversal.root_index, &output, &walk_options)?;
+                }
+                #[cfg(feature = "parquet")]
+                options::ReportFormat::Parquet => {
+                    export_to_parquet(&traversal.tree, traversal.root_index, &output, &walk_options)?;
+                }
+            }
+
+            writeln!(io::stderr(), "Report written successfully!").ok();
+            return Ok(());
+        }
         None => {
             let stdout = io::stdout();
             let stdout_locked = stdout.lock();

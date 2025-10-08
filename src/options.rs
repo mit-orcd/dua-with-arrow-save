@@ -129,4 +129,28 @@ pub enum Command {
         /// The shell to generate a completions-script for
         shell: Shell,
     },
+    /// Generate a report of the consumed space in Apache Arrow format
+    #[cfg(feature = "arrow-report")]
+    #[clap(name = "report", visible_alias = "r")]
+    Report {
+        /// Path to the output file (supports .arrow, .ipc, or .parquet extensions)
+        #[clap(short = 'o', long = "output", value_parser)]
+        output: PathBuf,
+        /// Output format (arrow or parquet). If not specified, inferred from file extension.
+        #[clap(short = 'F', long = "format", value_enum)]
+        format: Option<ReportFormat>,
+        /// One or more input files or directories. If unset, we will use all entries in the current working directory.
+        #[clap(value_parser)]
+        input: Vec<PathBuf>,
+    },
+}
+
+#[cfg(feature = "arrow-report")]
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub enum ReportFormat {
+    /// Apache Arrow IPC format (also known as Feather v2)
+    Arrow,
+    /// Apache Parquet format (requires 'parquet' feature)
+    #[cfg(feature = "parquet")]
+    Parquet,
 }
